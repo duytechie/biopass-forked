@@ -212,6 +212,24 @@ void checkTiming() {
     expect(rc == Outcome::Failure && calls[1].authenticate == 0,
            "sequential: no method starts after the budget");
   }
+
+  for (ExecutionMode mode : {ExecutionMode::Sequential, ExecutionMode::Parallel}) {
+    const std::string label = mode == ExecutionMode::Sequential ? "sequential" : "parallel";
+    std::vector<Calls> calls;
+    AuthManager manager;
+    setUp(manager, mode, {kSlowAttempt}, calls);
+    std::atomic<bool> external_cancel{false};
+    std::thread canceller([&]() {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      external_cancel.store(true);
+    });
+    const auto start = std::chrono::steady_clock::now();
+    const Outcome rc = manager.authenticate("someone", &external_cancel);
+    const long long took = msSince(start);
+    canceller.join();
+    expect(rc == Outcome::Failure && took < kQuickMs,
+           label + ": external cancel aborts in-flight attempt (" + std::to_string(took) + " ms)");
+  }
 }
 
 void checkMode(ExecutionMode mode, const char* label) {

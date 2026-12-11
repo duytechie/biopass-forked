@@ -66,6 +66,9 @@ void validateConfig(BiopassConfig& config) {
   StrategyConfig& strategy = config.strategy;
   strategy.order = normalizeOrder(strategy.order);
   strategy.ignore_services = dedupeServices(strategy.ignore_services);
+  strategy.ui_gate.trigger_services = dedupeServices(strategy.ui_gate.trigger_services);
+  strategy.ui_gate.timeout_ms =
+      std::clamp(strategy.ui_gate.timeout_ms, kMinUiGateTimeoutMs, kMaxUiGateTimeoutMs);
 
   FaceMethodConfig& face = config.methods.face;
   if (face.enable && !faceThresholdsValid(face)) {
@@ -157,6 +160,48 @@ std::optional<MethodKind> parseMethodKind(const std::string& name) {
   return std::nullopt;
 }
 
+UiGateFallback parseUiGateFallback(const YAML::Node& node) {
+  if (!node.IsScalar() || node.IsNull()) {
+    throw YAML::RepresentationException(node.Mark(), "no_ui_fallback must be ignore or auto_start");
+  }
+  const std::string& value = node.Scalar();
+  if (value == "ignore") {
+    return UiGateFallback::Ignore;
+  }
+  if (value == "auto_start") {
+    return UiGateFallback::AutoStart;
+  }
+  throw YAML::RepresentationException(node.Mark(), "no_ui_fallback must be ignore or auto_start");
+}
+
+void parseUiGate(const YAML::Node& g, UiGateConfig& out) {
+  if (!g.IsMap()) {
+    throw YAML::RepresentationException(g.Mark(), "ui_gate is not a map");
+  }
+  readStrictBool(g, "enable", out.enable);
+  if (g["trigger_services"]) {
+    const YAML::Node& list = g["trigger_services"];
+    if (list.IsNull()) {
+      out.trigger_services.clear();
+    } else if (list.IsSequence()) {
+      out.trigger_services.clear();
+      for (const auto& item : list) {
+        if (!item.IsScalar()) {
+          throw YAML::RepresentationException(item.Mark(),
+                                              "trigger_services entry is not a string");
+        }
+        out.trigger_services.push_back(item.as<std::string>());
+      }
+    } else {
+      throw YAML::RepresentationException(list.Mark(), "trigger_services is not a list");
+    }
+  }
+  readIf(g, "timeout_ms", out.timeout_ms);
+  if (g["no_ui_fallback"]) {
+    out.no_ui_fallback = parseUiGateFallback(g["no_ui_fallback"]);
+  }
+}
+
 void parseStrategy(const YAML::Node& s, StrategyConfig& out) {
   readIf(s, "debug", out.debug);
   if (s["execution_mode"]) {
@@ -179,6 +224,9 @@ void parseStrategy(const YAML::Node& s, StrategyConfig& out) {
         }
       }
     }
+  }
+  if (s["ui_gate"]) {
+    parseUiGate(s["ui_gate"], out.ui_gate);
   }
 }
 
@@ -304,6 +352,18 @@ std::optional<BiopassConfig> readConfig(const UserStore& store) {
     return std::nullopt;
   }
   return parseConfig(*text);
+}
+
+bool serviceRequiresUiTrigger(const UiGateConfig& gate, const std::string& service) {
+  if (!gate.enable) {
+    return false;
+  }
+  for (const auto& entry : gate.trigger_services) {
+    if (entry == "*" || (!service.empty() && entry == service)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool hasImageExtension(const std::string& name) {

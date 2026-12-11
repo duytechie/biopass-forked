@@ -24,12 +24,34 @@ inline constexpr int kCurrentSchemaVersion = 2;
 // A `strategy.order` entry: "face" or "fingerprint" in config.yaml.
 enum class MethodKind { Face, Fingerprint };
 
+// What to do when ui_gate is enabled and the PAM service requires an explicit
+// UI trigger (e.g. Space), but no verified UI listener is connected on
+// /run/biopass/<uid>/ui.sock (SSH, TTY, or desktop shell restarting).
+enum class UiGateFallback {
+  Ignore,    // Return PAM_IGNORE immediately so the camera never opens
+  AutoStart  // Start biometric authentication without waiting for a UI trigger
+};
+
+struct UiGateConfig {
+  bool enable = false;
+  // PAM services that wait for explicit UI activation before opening the
+  // camera. "*" matches every non-ignored service; an empty list sends HUD
+  // notifications without pausing for a trigger.
+  std::vector<std::string> trigger_services = {"sudo", "polkit-1", "pkexec"};
+  // Maximum time spent waiting for UI activation before returning PAM_IGNORE.
+  uint32_t timeout_ms = 15000;
+  UiGateFallback no_ui_fallback = UiGateFallback::Ignore;
+
+  bool operator==(const UiGateConfig&) const = default;
+};
+
 struct StrategyConfig {
   bool debug = false;
   // config.yaml: "sequential" or "parallel"; anything else is parallel.
   ExecutionMode execution_mode = ExecutionMode::Parallel;
   std::vector<MethodKind> order = {MethodKind::Face, MethodKind::Fingerprint};
   std::vector<std::string> ignore_services = {"polkit-1", "pkexec"};
+  UiGateConfig ui_gate = {};
 };
 
 // `model_id` resolves to a model in the store via UserModels.
@@ -121,6 +143,8 @@ inline constexpr int kMaxIrWarmupDelayMs = 5000;
 inline constexpr int kMaxIrPresenceTimeoutMs = 10000;
 inline constexpr uint32_t kMaxFingerprintRetries = 5;
 inline constexpr uint32_t kMaxFingerprintTimeoutMs = 10000;
+inline constexpr uint32_t kMinUiGateTimeoutMs = 1000;
+inline constexpr uint32_t kMaxUiGateTimeoutMs = 25000;
 inline constexpr size_t kMaxExtraAntiSpoofModels = 4;
 
 // Thresholds are probabilities or cosine similarities in [0, 1].
@@ -153,6 +177,10 @@ std::optional<BiopassConfig> parseConfig(const std::string& text);
 // parseConfig().
 class UserStore;
 std::optional<BiopassConfig> readConfig(const UserStore& store);
+
+// True when `gate` is enabled and `service` must wait for an explicit UI
+// activation ("Space") before opening biometric devices.
+bool serviceRequiresUiTrigger(const UiGateConfig& gate, const std::string& service);
 
 // Whether a faces/ entry name is a face image: .jpg, .jpeg or .png (ASCII
 // case-insensitive) after a non-empty stem. The app's face.rs

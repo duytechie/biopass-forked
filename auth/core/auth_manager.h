@@ -33,7 +33,10 @@ class AuthManager {
   // After `deadline` no attempt or retry sleep starts and attempts in flight
   // get their cancel signal. Default: none. The helper sets now + kAuthBudget.
   void setDeadline(std::chrono::steady_clock::time_point deadline);
-  AuthOutcome authenticate(const std::string& username);
+  // Optional `external_cancel` lets a caller (e.g. a UI IPC cancel watcher)
+  // abort an in-flight authentication run before the deadline expires.
+  AuthOutcome authenticate(const std::string& username,
+                           std::atomic<bool>* external_cancel = nullptr);
 
  private:
   AuthOutcome runSequential(const std::string& username, std::atomic<bool>& cancel);

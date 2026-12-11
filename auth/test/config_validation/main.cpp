@@ -167,6 +167,15 @@ void checkParse() {
            {"extra_model_ids not a sequence",
             "schema_version: 2\nmethods:\n  face: {anti_spoofing: {model: {extra_model_ids: "
             "foo}}}\n"},
+           {"ui_gate not a map", "schema_version: 2\nstrategy: {ui_gate: true}\n"},
+           {"ui_gate.enable: yes", "schema_version: 2\nstrategy: {ui_gate: {enable: yes}}\n"},
+           {"ui_gate.enable: 'true'", "schema_version: 2\nstrategy: {ui_gate: {enable: 'true'}}\n"},
+           {"ui_gate.trigger_services not a list",
+            "schema_version: 2\nstrategy: {ui_gate: {trigger_services: sudo}}\n"},
+           {"ui_gate.no_ui_fallback invalid",
+            "schema_version: 2\nstrategy: {ui_gate: {no_ui_fallback: wait}}\n"},
+           {"ui_gate.no_ui_fallback null",
+            "schema_version: 2\nstrategy: {ui_gate: {no_ui_fallback: ~}}\n"},
            {"YAML syntax error", "schema_version: 2\nstrategy: {debug: true\n"},
            {"not a map", "just a string\n"},
            {"other schema_version", "schema_version: 1\nstrategy: {debug: true}\n"},
@@ -240,6 +249,35 @@ void checkParse() {
         "        extra_model_ids: ~\n");
     expect(c.methods.face.anti_spoofing.model.extra_model_ids.empty(),
            "parse: extra_model_ids null -> empty");
+  }
+
+  {
+    const BiopassConfig c = parseOrDie(
+        "schema_version: 2\nstrategy:\n  ui_gate:\n"
+        "    enable: true\n"
+        "    trigger_services: [sudo, '', sudo, polkit-1]\n"
+        "    timeout_ms: 12000\n"
+        "    no_ui_fallback: auto_start\n");
+    expect(
+        c.strategy.ui_gate.enable &&
+            c.strategy.ui_gate.trigger_services == std::vector<std::string>{"sudo", "polkit-1"} &&
+            c.strategy.ui_gate.timeout_ms == 12000 &&
+            c.strategy.ui_gate.no_ui_fallback == biopass::UiGateFallback::AutoStart,
+        "parse: ui_gate fields read and trigger_services deduped");
+    expect(biopass::serviceRequiresUiTrigger(c.strategy.ui_gate, "sudo") &&
+               !biopass::serviceRequiresUiTrigger(c.strategy.ui_gate, "login"),
+           "serviceRequiresUiTrigger matches listed services only");
+  }
+
+  {
+    biopass::UiGateConfig gate;
+    gate.enable = true;
+    gate.trigger_services = {"*"};
+    expect(biopass::serviceRequiresUiTrigger(gate, "anything"),
+           "serviceRequiresUiTrigger: '*' matches any service");
+    gate.trigger_services = {};
+    expect(!biopass::serviceRequiresUiTrigger(gate, "sudo"),
+           "serviceRequiresUiTrigger: empty list means HUD-only (no trigger pause)");
   }
 }
 

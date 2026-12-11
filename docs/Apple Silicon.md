@@ -102,6 +102,9 @@ Polkit runs `polkit-agent-helper` in a restricted systemd sandbox that blocks `/
 
     # Optional: only needed when Debug Mode is enabled
     ReadWritePaths=-/var/log/biopass
+
+    # Optional: only needed when strategy.ui_gate.enable is true (see docs/UiGate.md)
+    ReadWritePaths=-/run/biopass
     ```
 3. Reload systemd and restart Polkit:
     ```bash

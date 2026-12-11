@@ -11,6 +11,7 @@
 
 #include <CLI/CLI.hpp>
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <ctime>
 #include <exception>
@@ -39,6 +40,7 @@
 #include "shadow_check.h"
 #include "status_reporter.h"
 #include "tpm_seal.h"
+#include "ui_ipc.h"
 #include "user_data.h"
 #include "user_log.h"
 #include "user_paths.h"
@@ -393,6 +395,54 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
 
   setupBiopassLogger(pUsername, config.strategy.debug);
 
+  std::vector<biopass::MethodKind> enabled_methods;
+  std::vector<std::string> enabled_method_names;
+  for (const biopass::MethodKind method : config.strategy.order) {
+    switch (method) {
+      case biopass::MethodKind::Face:
+        if (config.methods.face.enable) {
+          enabled_methods.push_back(method);
+          enabled_method_names.push_back("face");
+        }
+        break;
+      case biopass::MethodKind::Fingerprint:
+        if (config.methods.fingerprint.enable) {
+          enabled_methods.push_back(method);
+          enabled_method_names.push_back("fingerprint");
+        }
+        break;
+    }
+  }
+
+  if (enabled_methods.empty()) {
+    return HelperExit::Ignore;
+  }
+
+  // Pre-camera UI gate: pauses before any biometric hardware or AI model is
+  // opened when ui_gate is enabled and this service requires explicit user
+  // activation (e.g. pressing Space in the desktop HUD).
+  // Declared before ui_client so its lifetime always outlives the cancel
+  // watcher thread, even if authentication throws during stack unwinding.
+  std::atomic<bool> external_cancel{false};
+  biopass::UiIpcClient ui_client;
+  if (config.strategy.ui_gate.enable) {
+    const std::optional<biopass::UserPaths> target_user = biopass::resolveUser(username);
+    if (!target_user) {
+      if (biopass::serviceRequiresUiTrigger(config.strategy.ui_gate, service) &&
+          config.strategy.ui_gate.no_ui_fallback == biopass::UiGateFallback::Ignore) {
+        return HelperExit::Ignore;
+      }
+    } else {
+      const biopass::UiGateOutcome gate =
+          biopass::runUiGate(ui_client, config.strategy.ui_gate, target_user->uid, username,
+                             service, enabled_method_names, deadline);
+      if (gate.decision == biopass::UiGateDecision::Skip) {
+        spdlog::debug("Biopass: UI gate skipped auth for service '{}' ({})", service, gate.reason);
+        return HelperExit::Ignore;
+      }
+    }
+  }
+
   biopass::AuthConfig runtime_config;
   runtime_config.debug = config.strategy.debug;
 
@@ -401,36 +451,55 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   manager.setConfig(runtime_config);
   manager.setDeadline(deadline);
 
-  int numOfMethods = 0;
-  for (const biopass::MethodKind method : config.strategy.order) {
+  for (const biopass::MethodKind method : enabled_methods) {
     switch (method) {
       case biopass::MethodKind::Face:
-        if (config.methods.face.enable) {
-          manager.addMethod(
-              std::make_unique<biopass::FaceAuth>(config.methods.face, username, data));
-          numOfMethods++;
-        }
+        manager.addMethod(std::make_unique<biopass::FaceAuth>(config.methods.face, username, data));
         break;
       case biopass::MethodKind::Fingerprint:
-        if (config.methods.fingerprint.enable) {
-          manager.addMethod(std::make_unique<biopass::FingerprintAuth>(config.methods.fingerprint));
-          numOfMethods++;
-        }
+        manager.addMethod(std::make_unique<biopass::FingerprintAuth>(config.methods.fingerprint));
         break;
     }
   }
 
-  if (numOfMethods == 0) {
-    return HelperExit::Ignore;
+  struct StatusObserverGuard {
+    ~StatusObserverGuard() { biopass::setStatusObserver(nullptr); }
+  } observer_guard;
+
+  if (ui_client.isConnected()) {
+    ui_client.sendScanning(service, enabled_method_names);
+    biopass::setStatusObserver([&ui_client](const char* kind, const std::string& message) {
+      const std::string level = (kind != nullptr && strcmp(kind, "ERROR") == 0) ? "error" : "info";
+      ui_client.sendStatus(level, message);
+    });
+    ui_client.startCancelWatch(external_cancel);
   }
 
-  const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
+  const biopass::AuthOutcome outcome = manager.authenticate(pUsername, &external_cancel);
+  ui_client.stopCancelWatch();
+  biopass::setStatusObserver(nullptr);
+
   // Windows Hello-style closing line; Ignore (nothing ran) stays silent.
   if (outcome == biopass::AuthOutcome::Success) {
+    if (ui_client.isConnected()) {
+      ui_client.sendSuccess(username, service);
+    }
     biopass::reportInfo("Hello, " + username + "!");
   } else if (outcome == biopass::AuthOutcome::Failure) {
-    biopass::reportError("Couldn't recognize you");
+    if (ui_client.cancelRequested()) {
+      if (ui_client.isConnected()) {
+        ui_client.sendCancelled(service, "user_cancel");
+      }
+    } else {
+      if (ui_client.isConnected()) {
+        ui_client.sendFailure(service, "no_match");
+      }
+      biopass::reportError("Couldn't recognize you");
+    }
+  } else if (ui_client.isConnected()) {
+    ui_client.sendCancelled(service, "unavailable");
   }
+  ui_client.close();
   return biopass::toHelperExit(outcome);
 }
 

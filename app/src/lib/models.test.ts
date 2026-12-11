@@ -19,6 +19,12 @@ function makeConfig(
       execution_mode: "parallel",
       order: ["face", "fingerprint"],
       ignore_services: ["polkit-1", "pkexec"],
+      ui_gate: {
+        enable: false,
+        trigger_services: ["sudo", "polkit-1", "pkexec"],
+        timeout_ms: 15000,
+        no_ui_fallback: "ignore",
+      },
     },
     methods: {
       face: {

@@ -5,8 +5,10 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include <functional>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace biopass {
 
@@ -18,12 +20,15 @@ namespace biopass {
 // Header-only: the Tauri app links libbiopass_fingerprint.a alone, so methods
 // must not depend on biopass_core to report status.
 
+using StatusObserver = std::function<void(const char* kind, const std::string& message)>;
+
 namespace status_detail {
 
 struct State {
   // Methods may run in parallel; serialize so lines never interleave.
   std::mutex mutex;
   int fd = -1;
+  StatusObserver observer;
 };
 
 inline State& state() {
@@ -32,40 +37,59 @@ inline State& state() {
 }
 
 inline void writeLine(const char* kind, const std::string& message) {
-  State& s = state();
-  std::lock_guard<std::mutex> lock(s.mutex);
-  if (s.fd < 0) {
-    return;
-  }
-
-  // Flatten newlines so a message can't split or smuggle a second KIND.
-  std::string line = std::string(kind) + " " + message;
-  for (char& c : line) {
-    if (c == '\n' || c == '\r') {
-      c = ' ';
-    }
-  }
-  line.push_back('\n');
-
-  const char* data = line.data();
-  size_t remaining = line.size();
-  while (remaining > 0) {
-    ssize_t written = write(s.fd, data, remaining);
-    if (written < 0) {
-      if (errno == EINTR) {
-        continue;
+  StatusObserver observer;
+  {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    observer = s.observer;
+    if (s.fd >= 0) {
+      // Flatten newlines so a message can't split or smuggle a second KIND.
+      std::string line = std::string(kind) + " " + message;
+      for (char& c : line) {
+        if (c == '\n' || c == '\r') {
+          c = ' ';
+        }
       }
-      // Reader is gone; stop reporting rather than affect authentication.
-      close(s.fd);
-      s.fd = -1;
-      return;
+      line.push_back('\n');
+
+      const char* data = line.data();
+      size_t remaining = line.size();
+      while (remaining > 0) {
+        ssize_t written = write(s.fd, data, remaining);
+        if (written < 0) {
+          if (errno == EINTR) {
+            continue;
+          }
+          // Reader is gone; stop reporting rather than affect authentication.
+          close(s.fd);
+          s.fd = -1;
+          break;
+        }
+        data += written;
+        remaining -= static_cast<size_t>(written);
+      }
     }
-    data += written;
-    remaining -= static_cast<size_t>(written);
+  }
+
+  if (observer) {
+    try {
+      observer(kind, message);
+    } catch (...) {
+      // Status delivery is best-effort and must never affect authentication.
+    }
   }
 }
 
 }  // namespace status_detail
+
+// Optional observer receiving every status message alongside the PAM pipe
+// (used to mirror live status updates over the UI IPC socket). Pass nullptr
+// to detach.
+inline void setStatusObserver(StatusObserver observer) {
+  status_detail::State& s = status_detail::state();
+  std::lock_guard<std::mutex> lock(s.mutex);
+  s.observer = std::move(observer);
+}
 
 // Takes ownership of `fd`. A negative or invalid fd disables reporting.
 inline void setStatusFd(int fd) {

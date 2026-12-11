@@ -43,6 +43,16 @@ export const biopassConfigSchema = z.object({
     execution_mode: z.enum(["sequential", "parallel"]),
     order: z.array(z.string()),
     ignore_services: z.array(z.string()),
+    ui_gate: z.object({
+      enable: z.boolean(),
+      trigger_services: z.array(z.string()),
+      timeout_ms: intSchema(
+        "UI gate timeout",
+        limits.ui_gate_timeout_ms,
+        " ms",
+      ),
+      no_ui_fallback: z.enum(["ignore", "auto_start"]),
+    }),
   }),
   methods: z.object({
     face: z

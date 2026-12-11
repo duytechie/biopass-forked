@@ -170,7 +170,8 @@ void AuthManager::setDeadline(std::chrono::steady_clock::time_point deadline) {
   this->deadline_ = deadline;
 }
 
-AuthOutcome AuthManager::authenticate(const std::string& username) {
+AuthOutcome AuthManager::authenticate(const std::string& username,
+                                      std::atomic<bool>* external_cancel) {
   if (this->methods_.empty()) {
     spdlog::error("AuthManager: No authentication methods configured");
     return AuthOutcome::Ignore;
@@ -182,9 +183,11 @@ AuthOutcome AuthManager::authenticate(const std::string& username) {
     spdlog::set_level(spdlog::level::off);
   }
 
-  // Set when the run should wind down: the deadline passed, or (parallel) a
-  // method succeeded. Methods get it as their cancel signal.
-  std::atomic<bool> cancel{false};
+  // Set when the run should wind down: the deadline passed, an external
+  // caller cancelled the run, or (parallel) a method succeeded. Methods get it
+  // as their cancel signal.
+  std::atomic<bool> local_cancel{false};
+  std::atomic<bool>& cancel = external_cancel != nullptr ? *external_cancel : local_cancel;
   DeadlineWatch watch(this->deadline_, cancel);
 
   switch (this->mode_) {

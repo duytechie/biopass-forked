@@ -23,6 +23,9 @@ This dialog is handled by [Polkit](https://github.com/polkit-org/polkit). Its st
 
     # Only for Debug Mode: lets the helper write its log
     ReadWritePaths=-/var/log/biopass
+
+    # Only for UI Gate HUD (docs/UiGate.md): lets the helper reach the user's UI socket
+    ReadWritePaths=-/run/biopass
     ```
 3. Reload systemd and restart polkit
     ```bash

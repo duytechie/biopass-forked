@@ -35,12 +35,14 @@ int main() {
                c.methods.face.anti_spoofing.ir_presence_timeout_ms ==
                    defaults.methods.face.anti_spoofing.ir_presence_timeout_ms &&
                c.methods.fingerprint.retries == defaults.methods.fingerprint.retries &&
-               c.methods.fingerprint.timeout == defaults.methods.fingerprint.timeout,
+               c.methods.fingerprint.timeout == defaults.methods.fingerprint.timeout &&
+               c.strategy.ui_gate.timeout_ms == defaults.strategy.ui_gate.timeout_ms,
            "defaults are unchanged");
   }
 
   {
     BiopassConfig c;
+    c.strategy.ui_gate.timeout_ms = 4000000000u;
     c.methods.face.retries = 4000000000u;
     c.methods.face.retry_delay = 4000000000u;
     c.methods.face.anti_spoofing.ir_warmup_delay_ms = 2000000000;
@@ -58,10 +60,13 @@ int main() {
            "fingerprint.retries capped");
     expect(c.methods.fingerprint.timeout == biopass::kMaxFingerprintTimeoutMs,
            "fingerprint.timeout capped");
+    expect(c.strategy.ui_gate.timeout_ms == biopass::kMaxUiGateTimeoutMs,
+           "ui_gate.timeout_ms capped");
   }
 
   {
     BiopassConfig c;
+    c.strategy.ui_gate.timeout_ms = 0;
     c.methods.fingerprint.timeout = 0;  // used to mean "wait forever"
     c.methods.face.anti_spoofing.ir_warmup_delay_ms = -5;
     c.methods.face.anti_spoofing.ir_presence_timeout_ms = -5;
@@ -72,6 +77,8 @@ int main() {
            "negative ir_warmup_delay_ms -> 0");
     expect(c.methods.face.anti_spoofing.ir_presence_timeout_ms == 0,
            "negative ir_presence_timeout_ms -> 0");
+    expect(c.strategy.ui_gate.timeout_ms == biopass::kMinUiGateTimeoutMs,
+           "ui_gate.timeout_ms below min -> kMinUiGateTimeoutMs");
   }
 
   {
@@ -124,6 +131,7 @@ int main() {
            "fprintd calls have explicit, finite timeouts");
     // Every single clamped wait fits in the budget, so each can run once.
     expect(biopass::kMaxRetryDelayMs < budget_ms && biopass::kMaxFingerprintTimeoutMs < budget_ms &&
+               biopass::kMaxUiGateTimeoutMs < budget_ms &&
                biopass::kMaxIrWarmupDelayMs + biopass::kMaxIrPresenceTimeoutMs + capture_ms <
                    budget_ms,
            "each clamped wait fits in the budget");

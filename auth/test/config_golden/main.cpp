@@ -45,6 +45,13 @@ void expectSameConfig(const BiopassConfig& a, const BiopassConfig& b, const std:
   field(a.strategy.execution_mode == b.strategy.execution_mode, "strategy.execution_mode");
   field(a.strategy.order == b.strategy.order, "strategy.order");
   field(a.strategy.ignore_services == b.strategy.ignore_services, "strategy.ignore_services");
+  field(a.strategy.ui_gate.enable == b.strategy.ui_gate.enable, "strategy.ui_gate.enable");
+  field(a.strategy.ui_gate.trigger_services == b.strategy.ui_gate.trigger_services,
+        "strategy.ui_gate.trigger_services");
+  field(a.strategy.ui_gate.timeout_ms == b.strategy.ui_gate.timeout_ms,
+        "strategy.ui_gate.timeout_ms");
+  field(a.strategy.ui_gate.no_ui_fallback == b.strategy.ui_gate.no_ui_fallback,
+        "strategy.ui_gate.no_ui_fallback");
 
   const auto& fa = a.methods.face;
   const auto& fb = b.methods.face;
@@ -130,6 +137,10 @@ void checkLimits() {
          "fingerprint_retries max");
   expect(max("fingerprint_timeout_ms").as<uint32_t>() == biopass::kMaxFingerprintTimeoutMs,
          "fingerprint_timeout_ms max");
+  expect(limits["ui_gate_timeout_ms"]["min"].as<uint32_t>() == biopass::kMinUiGateTimeoutMs,
+         "ui_gate_timeout_ms min");
+  expect(max("ui_gate_timeout_ms").as<uint32_t>() == biopass::kMaxUiGateTimeoutMs,
+         "ui_gate_timeout_ms max");
   expect(limits["threshold"]["min"].as<float>() == biopass::kMinThreshold, "threshold min");
   expect(max("threshold").as<float>() == biopass::kMaxThreshold, "threshold max");
   // The helper clamps the IR delays from 0; the app's other minima are its

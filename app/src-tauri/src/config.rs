@@ -20,6 +20,23 @@ pub struct StrategyConfig {
     pub execution_mode: ExecutionMode,
     pub order: Vec<String>,
     pub ignore_services: Vec<String>,
+    pub ui_gate: UiGateConfig,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum UiGateFallback {
+    Ignore,
+    AutoStart,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
+#[serde(default)]
+pub struct UiGateConfig {
+    pub enable: bool,
+    pub trigger_services: Vec<String>,
+    pub timeout_ms: u32,
+    pub no_ui_fallback: UiGateFallback,
 }
 
 /// Saved as "sequential" or "parallel". Any other string loads as Parallel,
@@ -129,6 +146,14 @@ fn default_ignored_services() -> Vec<String> {
     vec!["polkit-1".to_string(), "pkexec".to_string()]
 }
 
+fn default_trigger_services() -> Vec<String> {
+    vec![
+        "sudo".to_string(),
+        "polkit-1".to_string(),
+        "pkexec".to_string(),
+    ]
+}
+
 fn get_default_config() -> BiopassConfig {
     BiopassConfig {
         schema_version: CURRENT_SCHEMA_VERSION,
@@ -137,6 +162,12 @@ fn get_default_config() -> BiopassConfig {
             execution_mode: ExecutionMode::Parallel,
             order: vec!["face".to_string(), "fingerprint".to_string()],
             ignore_services: default_ignored_services(),
+            ui_gate: UiGateConfig {
+                enable: false,
+                trigger_services: default_trigger_services(),
+                timeout_ms: 15000,
+                no_ui_fallback: UiGateFallback::Ignore,
+            },
         },
         methods: MethodsConfig {
             face: FaceMethodConfig {
@@ -197,6 +228,7 @@ macro_rules! default_from_config {
 
 default_from_config! {
     StrategyConfig => strategy;
+    UiGateConfig => strategy.ui_gate;
     MethodsConfig => methods;
     FaceMethodConfig => methods.face;
     DetectionConfig => methods.face.detection;
@@ -226,6 +258,7 @@ pub struct ConfigLimits {
     pub ir_presence_timeout_ms: Range<i32>,
     pub fingerprint_retries: Range<u32>,
     pub fingerprint_timeout_ms: Range<u32>,
+    pub ui_gate_timeout_ms: Range<u32>,
     pub threshold: Range<f32>,
 }
 
@@ -236,15 +269,25 @@ pub const CONFIG_LIMITS: ConfigLimits = ConfigLimits {
     ir_presence_timeout_ms: Range { min: 0, max: 10000 },
     fingerprint_retries: Range { min: 1, max: 5 },
     fingerprint_timeout_ms: Range { min: 1, max: 10000 },
+    ui_gate_timeout_ms: Range {
+        min: 1000,
+        max: 25000,
+    },
     threshold: Range { min: 0.0, max: 1.0 },
 };
 
 /// Brings retry, delay and timeout values into the ranges the helper uses,
 /// so a hand-edited config.yaml shows (and saves) what actually applies
 /// instead of failing form validation on fields the form may not even show.
-fn clamp_limits(methods: &mut MethodsConfig) {
+fn clamp_limits(config: &mut BiopassConfig) {
     let limits = CONFIG_LIMITS;
-    let face = &mut methods.face;
+    config.strategy.ui_gate.timeout_ms = config
+        .strategy
+        .ui_gate
+        .timeout_ms
+        .clamp(limits.ui_gate_timeout_ms.min, limits.ui_gate_timeout_ms.max);
+
+    let face = &mut config.methods.face;
     face.retries = face
         .retries
         .clamp(limits.face_retries.min, limits.face_retries.max);
@@ -258,7 +301,7 @@ fn clamp_limits(methods: &mut MethodsConfig) {
         limits.ir_presence_timeout_ms.max,
     );
 
-    let fp = &mut methods.fingerprint;
+    let fp = &mut config.methods.fingerprint;
     fp.retries = fp.retries.clamp(
         limits.fingerprint_retries.min,
         limits.fingerprint_retries.max,
@@ -312,7 +355,7 @@ pub(crate) fn parse_config(content: &str) -> Result<BiopassConfig, String> {
 
     let mut config: BiopassConfig = yaml_serde::from_value(value)
         .map_err(|e| format!("config.yaml has an invalid value: {}", e))?;
-    clamp_limits(&mut config.methods);
+    clamp_limits(&mut config);
     Ok(config)
 }
 
@@ -400,15 +443,16 @@ mod tests {
 
     #[test]
     fn defaults_are_within_limits() {
-        let methods = get_default_config().methods;
-        let mut clamped = methods.clone();
+        let config = get_default_config();
+        let mut clamped = config.clone();
         clamp_limits(&mut clamped);
-        assert_eq!(clamped, methods);
+        assert_eq!(clamped, config);
     }
 
     #[test]
     fn out_of_range_limits_are_clamped_on_load() {
         let mut config = get_default_config();
+        config.strategy.ui_gate.timeout_ms = 99999;
         config.methods.face.retries = 50;
         config.methods.face.retry_delay = 60000;
         config.methods.face.anti_spoofing.ir_warmup_delay_ms = 20000;
@@ -418,6 +462,7 @@ mod tests {
         let yaml = yaml_serde::to_string(&config).unwrap();
 
         let loaded = parse_config(&yaml).unwrap();
+        assert_eq!(loaded.strategy.ui_gate.timeout_ms, 25000);
         let face = &loaded.methods.face;
         assert_eq!(face.retries, 10);
         assert_eq!(face.retry_delay, 5000);

@@ -16,6 +16,7 @@ add_library(biopass_core STATIC
     user_paths.cc
     user_data.cc
     user_log.cc
+    ui_ipc.cc
 )
 
 set_target_properties(biopass_core PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -68,7 +68,7 @@ export const commands = {
 };
 
 /* Constants */
-export const CONFIG_LIMITS = {"face_retries":{"max":10,"min":1},"fingerprint_retries":{"max":5,"min":1},"fingerprint_timeout_ms":{"max":10000,"min":1},"ir_presence_timeout_ms":{"max":10000,"min":0},"ir_warmup_delay_ms":{"max":5000,"min":0},"retry_delay_ms":{"max":5000,"min":0},"threshold":{"max":1.0,"min":0.0}} as const;
+export const CONFIG_LIMITS = {"face_retries":{"max":10,"min":1},"fingerprint_retries":{"max":5,"min":1},"fingerprint_timeout_ms":{"max":10000,"min":1},"ir_presence_timeout_ms":{"max":10000,"min":0},"ir_warmup_delay_ms":{"max":5000,"min":0},"retry_delay_ms":{"max":5000,"min":0},"threshold":{"max":1.0,"min":0.0},"ui_gate_timeout_ms":{"max":25000,"min":1000}} as const;
 
 export const MAX_KEYRING_PASSWORD_BYTES = 128 as const;
 
@@ -401,6 +401,7 @@ export type StrategyConfig_Deserialize = {
 	execution_mode?: ExecutionMode,
 	order?: string[],
 	ignore_services?: string[],
+	ui_gate?: UiGateConfig_Deserialize,
 };
 
 export type StrategyConfig_Serialize = {
@@ -408,7 +409,26 @@ export type StrategyConfig_Serialize = {
 	execution_mode: ExecutionMode,
 	order: string[],
 	ignore_services: string[],
+	ui_gate: UiGateConfig_Serialize,
 };
+
+export type UiGateConfig = UiGateConfig_Serialize | UiGateConfig_Deserialize;
+
+export type UiGateConfig_Deserialize = {
+	enable?: boolean,
+	trigger_services?: string[],
+	timeout_ms?: number,
+	no_ui_fallback?: UiGateFallback,
+};
+
+export type UiGateConfig_Serialize = {
+	enable: boolean,
+	trigger_services: string[],
+	timeout_ms: number,
+	no_ui_fallback: UiGateFallback,
+};
+
+export type UiGateFallback = "ignore" | "auto_start";
 
 export type VideoDeviceInfo = {
 	/**

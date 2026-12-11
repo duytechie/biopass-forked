@@ -97,6 +97,7 @@ if(BUILD_TESTS)
     add_subdirectory(test/root_store)
     add_subdirectory(test/legacy_import)
     add_subdirectory(test/builtin_models)
+    add_subdirectory(test/ui_ipc)
 endif()
 
 install(
