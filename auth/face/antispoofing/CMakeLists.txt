@@ -7,6 +7,19 @@ target_include_directories(biopass_as_output PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+add_library(biopass_liveness STATIC
+    liveness_check.cc
+)
+set_target_properties(biopass_liveness PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(biopass_liveness PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_SOURCE_DIR}/face/detection
+)
+target_link_libraries(biopass_liveness PUBLIC
+    biopass_image
+)
+
 add_library(biopass_as SHARED
     face_as.cc
     ir_camera_as.cc
@@ -31,5 +44,6 @@ target_link_libraries(biopass_as PRIVATE
     biopass_core
     biopass_face_common
     biopass_as_output
+    biopass_liveness
     spdlog::spdlog_header_only
 )

@@ -206,6 +206,11 @@ bool modelsResolve(const BiopassConfig& config, const UserModels& models) {
       return false;
     }
   }
+  for (const std::string& id : face.anti_spoofing.model.extra_model_ids) {
+    if (!id.empty() && !models.resolve(id)) {
+      return false;
+    }
+  }
   return true;
 }
 

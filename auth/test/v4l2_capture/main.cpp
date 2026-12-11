@@ -18,6 +18,7 @@ int testNegotiation();
 namespace {
 
 using biopass::CameraCaptureFormat;
+using biopass::isHighBandwidthV4l2Bus;
 using biopass::isVideoCharDevice;
 using biopass::parseVideoNodeNumber;
 using biopass::pickV4l2Format;
@@ -123,6 +124,10 @@ void testParseVideoNodeNumber() {
   expect(!parseVideoNodeNumber("video0a"), "video0a -> nullopt");
   expect(!parseVideoNodeNumber("v4l-subdev0"), "v4l-subdev0 -> nullopt");
   expect(!parseVideoNodeNumber("video999999999999"), "overflow -> nullopt");
+  expect(isHighBandwidthV4l2Bus("platform:384000000.isp"), "platform bus is high bandwidth");
+  expect(isHighBandwidthV4l2Bus("PCI:0000:00:05.0"), "PCI bus is high bandwidth");
+  expect(!isHighBandwidthV4l2Bus("usb-0000:00:14.0-8"), "USB bus stays capped");
+  expect(!isHighBandwidthV4l2Bus(""), "empty bus stays capped");
 }
 
 void testVideoCharDevice() {

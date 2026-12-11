@@ -82,7 +82,7 @@ void checkMissingModelFailsClosed() {
 
   biopass::AuthConfig config;
   const biopass::UserData data;
-  biopass::SessionEngine<biopass::FaceAntiSpoofing> ai_model;
+  biopass::SessionEngine<biopass::AntiSpoofEnsemble> ai_model;
 
   const ImageRGB frame;
   const biopass::Box box{0, 0, 4, 4};

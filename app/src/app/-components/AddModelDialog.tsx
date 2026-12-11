@@ -44,7 +44,9 @@ const TASK_OPTIONS: { value: ModelTask; label: string }[] = [
 const ARCHITECTURE_OPTIONS: { value: AntiSpoofArchitecture; label: string }[] =
   [
     { value: "mobilenetv3", label: "MobileNetV3" },
-    { value: "minifasv2", label: "MiniFASNet V2" },
+    { value: "minifasv2", label: "MiniFASNet V2 (1.5×)" },
+    { value: "silentfas_2_7", label: "SilentFAS MiniFASNetV2 (2.7×)" },
+    { value: "silentfas_4_0", label: "SilentFAS MiniFASNetV1SE (4.0×)" },
   ];
 
 interface AddModelDialogProps {

@@ -62,6 +62,8 @@ void expectSameConfig(const BiopassConfig& a, const BiopassConfig& b, const std:
   const auto& ab = fb.anti_spoofing;
   field(aa.enable == ab.enable, "anti_spoofing.enable");
   field(aa.model.model_id == ab.model.model_id, "anti_spoofing.model.model_id");
+  field(aa.model.extra_model_ids == ab.model.extra_model_ids,
+        "anti_spoofing.model.extra_model_ids");
   field(aa.model.threshold == ab.model.threshold, "anti_spoofing.model.threshold");
   field(aa.ir_camera == ab.ir_camera, "anti_spoofing.ir_camera");
   field(aa.ir_warmup_delay_ms == ab.ir_warmup_delay_ms, "anti_spoofing.ir_warmup_delay_ms");

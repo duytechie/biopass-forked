@@ -16,6 +16,7 @@
 #include "debug_image_io.h"
 #include "frame_darkness.h"
 #include "image_io.h"
+#include "liveness_check.h"
 #include "onnx_session.h"
 #include "status_reporter.h"
 
@@ -279,6 +280,14 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Retry;
   }
 
+  const Box& primary_box = detectedImages[0].box;
+  if (!faceLargeEnough(primary_box.x1, primary_box.y1, primary_box.x2, primary_box.y2,
+                       loginFace.width, loginFace.height)) {
+    spdlog::warn("FaceAuth: Detected face too small ({}x{} in {}x{}), retrying",
+                 primary_box.x2 - primary_box.x1, primary_box.y2 - primary_box.y1, loginFace.width,
+                 loginFace.height);
+    return AuthResult::Retry;
+  }
   face_detected_ = true;
   ImageRGB face = detectedImages[0].image;
 
@@ -293,8 +302,8 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Failure;
   }
   const bool anti_spoof_passed = checkAntiSpoof(
-      face_config_, username, loginFace, detectedImages[0].box, config, data_, antispoof_model_,
-      detector_.get(), ir_session, cancel_signal, irIsMainCamera());
+      face_config_, username, loginFace, primary_box, config, data_, antispoof_model_,
+      detector_.get(), ir_session, cancel_signal, irIsMainCamera(), camera_session_.get());
   if (sequential_ir_) {
     // The next recognition attempt may need to reopen RGB on the same device.
     ir_camera_session_.reset();
@@ -308,6 +317,10 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     if (irIsMainCamera()) {
       camera_session_.reset();
     }
+    return AuthResult::Failure;
+  }
+
+  if (cancel_signal && cancel_signal->load()) {
     return AuthResult::Failure;
   }
 

@@ -88,6 +88,7 @@ target_link_libraries(biopass_face
     biopass_det
     biopass_reg
     biopass_as
+    biopass_liveness
     biopass_face_common
     biopass_image
     ${ONNXRUNTIME_LIB}

@@ -18,9 +18,12 @@ std::vector<libcamera::PixelFormat> pixelFormatPreference(CameraCaptureFormat fo
 
 // Largest size within the format's cap, unless that is narrower than
 // kMinCaptureWidth and a larger one exists; then the smallest above the cap.
+// `high_bandwidth` lifts the uncompressed 640x480 USB 2.0 cap to 1280x720 for
+// internal platform/PCIe ISPs (preserving detail for 2D anti-spoofing).
 // nullopt when the camera reports no discrete sizes.
 std::optional<libcamera::Size> pickCaptureSize(const std::vector<libcamera::Size>& sizes,
-                                               const libcamera::PixelFormat& pixel_format);
+                                               const libcamera::PixelFormat& pixel_format,
+                                               bool high_bandwidth = false);
 
 // Ranks an IR sample by its mean brightness: the brightest well-exposed frame
 // first, then over-exposed frames from the least washed-out.
@@ -30,7 +33,8 @@ double irFrameScore(double mean);
 // the range on its step grid, keeping width >= kMinCaptureWidth when the
 // range allows. nullopt for an invalid range.
 std::optional<libcamera::Size> pickCaptureSizeInRange(const libcamera::SizeRange& range,
-                                                      const libcamera::PixelFormat& pixel_format);
+                                                      const libcamera::PixelFormat& pixel_format,
+                                                      bool high_bandwidth = false);
 
 // Mean brightness in [0, 255], sampling every 4th pixel; enough to tell a
 // lit IR frame from a dark one.

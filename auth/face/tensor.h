@@ -10,3 +10,6 @@ std::vector<float> imageToChw(const ImageRGB& img);
 // HWC uint8 -> CHW float, mean/std normalized.
 std::vector<float> imageToChwNormalized(const ImageRGB& img, const float mean[3],
                                         const float std_val[3]);
+
+// HWC RGB uint8 -> CHW BGR float in [0, 255] (Silent-Face-Anti-Spoofing input).
+std::vector<float> imageToBgrChw255(const ImageRGB& img);

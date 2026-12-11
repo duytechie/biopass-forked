@@ -16,6 +16,9 @@ namespace {
 // 1.5 x the longer side of the face box, so it sees hair, ears and the
 // face/background boundary rather than a tight face crop.
 constexpr float kMiniFASv2CropScale = 1.5f;
+// Minivision Silent-Face-Anti-Spoofing multi-scale crop ratios.
+constexpr float kSilentFas27CropScale = 2.7f;
+constexpr float kSilentFas40CropScale = 4.0f;
 
 }  // namespace
 
@@ -25,6 +28,12 @@ std::optional<AntiSpoofArchitecture> parseAntiSpoofArchitecture(const std::strin
   }
   if (name == "minifasv2") {
     return AntiSpoofArchitecture::MiniFASv2;
+  }
+  if (name == "silentfas_2_7") {
+    return AntiSpoofArchitecture::SilentFas27;
+  }
+  if (name == "silentfas_4_0") {
+    return AntiSpoofArchitecture::SilentFas40;
   }
   return std::nullopt;
 }
@@ -60,12 +69,33 @@ std::vector<float> FaceAntiSpoofing::preprocessMiniFASv2(const ImageRGB& frame,
   return imageToChw(letterboxed);
 }
 
-std::vector<float> FaceAntiSpoofing::preprocess(const ImageRGB& frame, const Box& face_box) {
-  if (this->architecture == AntiSpoofArchitecture::MobileNetV3) {
-    return this->preprocessMobileNetV3(
-        frame.crop(face_box.x1, face_box.y1, face_box.x2, face_box.y2));
+// Matches Minivision Silent-Face-Anti-Spoofing: boundary-shifted expanded crop,
+// resized to 80x80, BGR channel order, float32 in [0, 255].
+std::vector<float> FaceAntiSpoofing::preprocessSilentFas(const ImageRGB& frame, const Box& face_box,
+                                                         float scale) {
+  const SilentFasCrop rect = silentFasCropBox(frame.width, frame.height, face_box.x1, face_box.y1,
+                                              face_box.x2, face_box.y2, scale);
+  ImageRGB crop = frame.crop(rect.x1, rect.y1, rect.x2, rect.y2);
+  if (crop.empty()) {
+    return {};
   }
-  return this->preprocessMiniFASv2(frame, face_box);
+  ImageRGB resized = resizeImage(crop, this->imgsz, this->imgsz);
+  return imageToBgrChw255(resized);
+}
+
+std::vector<float> FaceAntiSpoofing::preprocess(const ImageRGB& frame, const Box& face_box) {
+  switch (this->architecture) {
+    case AntiSpoofArchitecture::MobileNetV3:
+      return this->preprocessMobileNetV3(
+          frame.crop(face_box.x1, face_box.y1, face_box.x2, face_box.y2));
+    case AntiSpoofArchitecture::MiniFASv2:
+      return this->preprocessMiniFASv2(frame, face_box);
+    case AntiSpoofArchitecture::SilentFas27:
+      return this->preprocessSilentFas(frame, face_box, kSilentFas27CropScale);
+    case AntiSpoofArchitecture::SilentFas40:
+      return this->preprocessSilentFas(frame, face_box, kSilentFas40CropScale);
+  }
+  return {};
 }
 
 SpoofResult FaceAntiSpoofing::inference(const ImageRGB& frame, const Box& face_box) {
@@ -91,7 +121,19 @@ SpoofResult FaceAntiSpoofing::inference(const ImageRGB& frame, const Box& face_b
           "must end in Softmax. Treating face as spoof.",
           count);
     }
-    return SpoofResult(decision.score, decision.spoof);
+    return SpoofResult(decision.score, decision.spoof, decision.valid);
+  }
+
+  if (this->architecture == AntiSpoofArchitecture::SilentFas27 ||
+      this->architecture == AntiSpoofArchitecture::SilentFas40) {
+    const AntiSpoofDecision decision = decodeSilentFasOutput(logits, count, this->threshold);
+    if (!decision.valid) {
+      spdlog::error(
+          "FaceAntiSpoofing: SilentFAS output is not 3 finite logits ({} values). Treating face as "
+          "spoof.",
+          count);
+    }
+    return SpoofResult(decision.score, decision.spoof, decision.valid);
   }
 
   const AntiSpoofDecision decision = decodeMiniFasV2Output(logits, count, this->threshold);
@@ -101,7 +143,25 @@ SpoofResult FaceAntiSpoofing::inference(const ImageRGB& frame, const Box& face_b
         "spoof.",
         count);
   }
-  return SpoofResult(decision.score, decision.spoof);
+  return SpoofResult(decision.score, decision.spoof, decision.valid);
+}
+
+AntiSpoofEnsemble::AntiSpoofEnsemble(std::vector<std::unique_ptr<FaceAntiSpoofing>> models,
+                                     float threshold)
+    : models_(std::move(models)), threshold_(threshold) {}
+
+SpoofResult AntiSpoofEnsemble::inference(const ImageRGB& frame, const Box& face_box) {
+  std::vector<AntiSpoofDecision> decisions;
+  decisions.reserve(models_.size());
+  for (auto& model : models_) {
+    if (!model) {
+      return SpoofResult(1.0f, true, false);
+    }
+    const SpoofResult r = model->inference(frame, face_box);
+    decisions.push_back(AntiSpoofDecision{r.valid, r.spoof, r.score});
+  }
+  const AntiSpoofDecision fused = fuseAntiSpoofDecisions(decisions, threshold_);
+  return SpoofResult(fused.score, fused.spoof, fused.valid);
 }
 
 }  // namespace biopass

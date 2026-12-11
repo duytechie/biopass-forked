@@ -164,6 +164,9 @@ void checkParse() {
             "schema_version: 2\nmethods:\n  face: {camera_profiles: [{allow_without_ir: ~}]}\n"},
            {"camera_profiles camera not a string",
             "schema_version: 2\nmethods:\n  face: {camera_profiles: [{camera: [1]}]}\n"},
+           {"extra_model_ids not a sequence",
+            "schema_version: 2\nmethods:\n  face: {anti_spoofing: {model: {extra_model_ids: "
+            "foo}}}\n"},
            {"YAML syntax error", "schema_version: 2\nstrategy: {debug: true\n"},
            {"not a map", "just a string\n"},
            {"other schema_version", "schema_version: 1\nstrategy: {debug: true}\n"},
@@ -219,6 +222,24 @@ void checkParse() {
     const BiopassConfig c = parseOrDie("schema_version: 2\nstrategy: {debug: true}\n");
     expect(c.strategy.ignore_services == BiopassConfig{}.strategy.ignore_services,
            "parse: missing ignore_services keeps the default list");
+  }
+
+  {
+    const BiopassConfig c = parseOrDie(
+        "schema_version: 2\nmethods:\n  face:\n    anti_spoofing:\n      model:\n"
+        "        model_id: m0\n"
+        "        extra_model_ids: [m0, '', m1, m2, m1, m3, m4, m5]\n");
+    expect(c.methods.face.anti_spoofing.model.extra_model_ids ==
+               std::vector<std::string>{"m1", "m2", "m3", "m4"},
+           "parse: extra_model_ids drops empty/primary/dupes and caps at 4");
+  }
+
+  {
+    const BiopassConfig c = parseOrDie(
+        "schema_version: 2\nmethods:\n  face:\n    anti_spoofing:\n      model:\n"
+        "        extra_model_ids: ~\n");
+    expect(c.methods.face.anti_spoofing.model.extra_model_ids.empty(),
+           "parse: extra_model_ids null -> empty");
   }
 }
 

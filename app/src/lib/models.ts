@@ -20,7 +20,10 @@ export function referencedModelIds(
   if (includeDisabled || face.enable) {
     ids.push(face.detection.model_id, face.recognition.model_id);
     if (includeDisabled || face.anti_spoofing.enable) {
-      ids.push(face.anti_spoofing.model.model_id);
+      ids.push(
+        face.anti_spoofing.model.model_id,
+        ...(face.anti_spoofing.model.extra_model_ids ?? []),
+      );
     }
   }
   return [...new Set(ids.filter((id) => id !== ""))];

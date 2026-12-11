@@ -94,8 +94,10 @@ std::optional<UserModels> UserModels::parse(const std::string& text) {
           !(anti_spoofing || info.task == "detection" || info.task == "recognition")) {
         return std::nullopt;
       }
-      if (anti_spoofing ? !(info.architecture == "mobilenetv3" || info.architecture == "minifasv2")
-                        : !info.architecture.empty()) {
+      const bool valid_arch =
+          info.architecture == "mobilenetv3" || info.architecture == "minifasv2" ||
+          info.architecture == "silentfas_2_7" || info.architecture == "silentfas_4_0";
+      if (anti_spoofing ? !valid_arch : !info.architecture.empty()) {
         return std::nullopt;
       }
       out.custom_.emplace(id, std::move(info));

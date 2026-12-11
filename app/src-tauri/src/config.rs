@@ -97,6 +97,8 @@ pub struct RecognitionConfig {
 #[serde(default)]
 pub struct AntiSpoofingModelConfig {
     pub model_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_model_ids: Vec<String>,
     #[specta(type = specta_typescript::Number)]
     pub threshold: f32,
 }
@@ -157,6 +159,7 @@ fn get_default_config() -> BiopassConfig {
                     enable: false,
                     model: AntiSpoofingModelConfig {
                         model_id: "mobilenetv3-antispoof".to_string(),
+                        extra_model_ids: Vec::new(),
                         threshold: 0.8,
                     },
                     ir_camera: None,

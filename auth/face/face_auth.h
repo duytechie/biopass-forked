@@ -80,7 +80,7 @@ class FaceAuth : public IAuthMethod {
   std::unique_ptr<FaceRecognition> recognizer_;
   // Loaded by the first anti-spoofing check and kept, like detector_ and
   // recognizer_, for this object's lifetime (one helper run).
-  SessionEngine<FaceAntiSpoofing> antispoof_model_;
+  SessionEngine<AntiSpoofEnsemble> antispoof_model_;
 
   // Tells the user why the session failed when every frame looked like a
   // covered lens, then resets the per-session feedback state below.

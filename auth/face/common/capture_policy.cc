@@ -26,9 +26,11 @@ constexpr unsigned int kMinCaptureWidth = 640;
 // over-exposed and only wins when every sample is.
 constexpr double kIrOverexposedMeanLuma = 220.0;
 
-const libcamera::Size& maxCaptureSize(const libcamera::PixelFormat& pixel_format) {
-  return pixel_format == libcamera::formats::MJPEG ? kMaxCompressedCaptureSize
-                                                   : kMaxUncompressedCaptureSize;
+const libcamera::Size& maxCaptureSize(const libcamera::PixelFormat& pixel_format,
+                                      bool high_bandwidth) {
+  return (high_bandwidth || pixel_format == libcamera::formats::MJPEG)
+             ? kMaxCompressedCaptureSize
+             : kMaxUncompressedCaptureSize;
 }
 
 // Largest grid value (min + k * step) <= `want`, clamped into [min, max].
@@ -77,8 +79,9 @@ std::vector<libcamera::PixelFormat> pixelFormatPreference(CameraCaptureFormat fo
 }
 
 std::optional<libcamera::Size> pickCaptureSize(const std::vector<libcamera::Size>& sizes,
-                                               const libcamera::PixelFormat& pixel_format) {
-  const libcamera::Size& max_size = maxCaptureSize(pixel_format);
+                                               const libcamera::PixelFormat& pixel_format,
+                                               bool high_bandwidth) {
+  const libcamera::Size& max_size = maxCaptureSize(pixel_format, high_bandwidth);
 
   std::optional<libcamera::Size> best_within;
   std::optional<libcamera::Size> smallest_above;
@@ -99,14 +102,15 @@ std::optional<libcamera::Size> pickCaptureSize(const std::vector<libcamera::Size
 }
 
 std::optional<libcamera::Size> pickCaptureSizeInRange(const libcamera::SizeRange& range,
-                                                      const libcamera::PixelFormat& pixel_format) {
+                                                      const libcamera::PixelFormat& pixel_format,
+                                                      bool high_bandwidth) {
   if (range.min.width == 0 || range.min.height == 0 || range.min.width > range.max.width ||
       range.min.height > range.max.height) {
     return std::nullopt;
   }
   const unsigned int h_step = std::max(1u, range.hStep);
   const unsigned int v_step = std::max(1u, range.vStep);
-  const libcamera::Size& cap = maxCaptureSize(pixel_format);
+  const libcamera::Size& cap = maxCaptureSize(pixel_format, high_bandwidth);
 
   unsigned int width = snapToGrid(cap.width, range.min.width, range.max.width, h_step);
   // Rounding down may land below the minimum width; one step up fixes it.

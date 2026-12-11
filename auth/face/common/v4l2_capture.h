@@ -36,6 +36,10 @@ uint32_t v4l2BytesPerLine(uint32_t fourcc, uint32_t width, uint32_t reported);
 // Maps V4L2 colorspace + ycbcr_enc fields to the YUV->RGB matrix.
 YuvMatrix v4l2YuvMatrix(uint32_t colorspace, uint32_t ycbcr_enc);
 
+// True for non-USB internal camera buses (platform/PCIe ISPs like apple-isp)
+// that can stream 1280x720 uncompressed without USB 2.0 bandwidth limits.
+bool isHighBandwidthV4l2Bus(const std::string& bus_info);
+
 // Numeric suffix of a /dev entry named "video<N>", or nullopt for other names.
 std::optional<int> parseVideoNodeNumber(const std::string& name);
 

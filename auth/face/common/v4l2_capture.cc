@@ -313,6 +313,10 @@ YuvMatrix v4l2YuvMatrix(uint32_t colorspace, uint32_t ycbcr_enc) {
   return YuvMatrix::kBt601;
 }
 
+bool isHighBandwidthV4l2Bus(const std::string& bus_info) {
+  return bus_info.rfind("platform:", 0) == 0 || bus_info.rfind("PCI:", 0) == 0;
+}
+
 std::optional<int> parseVideoNodeNumber(const std::string& name) {
   constexpr const char* kPrefix = "video";
   constexpr size_t kPrefixLen = 5;
@@ -393,9 +397,13 @@ V4l2CaptureSession::V4l2CaptureSession(std::string device_path,
 
 bool V4l2CaptureSession::setup(CameraCaptureFormat requested_format) {
   fd_ = openDevice(device_path_);
-  if (fd_ < 0 || !isStreamingCapture(fd_, device_path_)) {
+  v4l2_capability cap{};
+  if (fd_ < 0 || !isStreamingCapture(fd_, device_path_, /*quiet=*/false, &cap)) {
     return false;
   }
+  const char* raw_bus = reinterpret_cast<const char*>(cap.bus_info);
+  const bool high_bandwidth =
+      isHighBandwidthV4l2Bus(std::string(raw_bus, strnlen(raw_bus, sizeof(cap.bus_info))));
 
   const auto formats = enumerateFormats(fd_);
   std::vector<uint32_t> available;
@@ -418,8 +426,9 @@ bool V4l2CaptureSession::setup(CameraCaptureFormat requested_format) {
   const libcamera::PixelFormat pixel_format = *pixelFormatFromV4l2(*picked);
   // v4l2loopback without a producer offers up to 8192x8192, so a range is
   // capped like a discrete list rather than taken at its maximum.
-  const auto size = picked_format.range ? pickCaptureSizeInRange(*picked_format.range, pixel_format)
-                                        : pickCaptureSize(picked_format.sizes, pixel_format);
+  const auto size = picked_format.range
+                        ? pickCaptureSizeInRange(*picked_format.range, pixel_format, high_bandwidth)
+                        : pickCaptureSize(picked_format.sizes, pixel_format, high_bandwidth);
   if (size) {
     fmt.fmt.pix.width = size->width;
     fmt.fmt.pix.height = size->height;

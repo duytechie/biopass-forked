@@ -7,12 +7,21 @@
 #include <vector>
 
 #include "antispoof_output.h"
+#include "liveness_check.h"
 
 namespace {
 
 using biopass::AntiSpoofDecision;
 using biopass::decodeMiniFasV2Output;
 using biopass::decodeMobileNetV3Output;
+using biopass::decodeSilentFasOutput;
+using biopass::evaluatePassiveBurst;
+using biopass::faceLargeEnough;
+using biopass::fuseAntiSpoofDecisions;
+using biopass::meanFaceAbsDiff;
+using biopass::PassiveBurstResult;
+using biopass::SilentFasCrop;
+using biopass::silentFasCropBox;
 
 int g_failures = 0;
 
@@ -99,6 +108,108 @@ void testMiniFasV2InvalidOutputsFailClosed() {
   expectMiniFasFailClosed({}, 0, "minifasv2: empty output fails closed");
 }
 
+AntiSpoofDecision decodeSilentFas(const std::vector<float>& out, float threshold) {
+  return decodeSilentFasOutput(out.data(), out.size(), threshold);
+}
+
+void testSilentFasOutputAndCrop() {
+  // 3-class logits: [paper, real, screen]; index 1 is real.
+  const AntiSpoofDecision real = decodeSilentFas({-2.0f, 3.0f, -2.0f}, 0.5f);
+  expect(real.valid && !real.spoof && real.score < 0.05f, "silentfas: strong real passes");
+
+  const AntiSpoofDecision screen = decodeSilentFas({-1.0f, -1.0f, 3.0f}, 0.5f);
+  expect(screen.valid && screen.spoof && screen.score > 0.9f, "silentfas: screen spoof fails");
+
+  const AntiSpoofDecision paper = decodeSilentFas({2.0f, 1.0f, -2.0f}, 0.8f);
+  expect(paper.valid && paper.spoof, "silentfas: paper beating real fails even below threshold");
+
+  const AntiSpoofDecision bad_size = decodeSilentFas({0.0f, 1.0f}, 0.5f);
+  expect(!bad_size.valid && bad_size.spoof && bad_size.score == 1.0f,
+         "silentfas: 2 values fail closed");
+  const AntiSpoofDecision bad_nan = decodeSilentFas({0.0f, NAN, 0.0f}, 0.5f);
+  expect(!bad_nan.valid && bad_nan.spoof && bad_nan.score == 1.0f, "silentfas: NaN fails closed");
+  const AntiSpoofDecision bad_thresh = decodeSilentFas({-2.0f, 3.0f, -2.0f}, NAN);
+  expect(!bad_thresh.valid && bad_thresh.spoof && bad_thresh.score == 1.0f,
+         "silentfas: NaN threshold fails closed");
+
+  // Centered 100x100 face in 1280x720 scaled by 2.7 -> 270x270 centered around (640, 360).
+  const SilentFasCrop centered = silentFasCropBox(1280, 720, 590, 310, 690, 410, 2.7f);
+  expect(centered.x1 == 505 && centered.y1 == 225 && centered.x2 == 776 && centered.y2 == 496,
+         "silentfas crop: centered 2.7x box");
+
+  // Near top-left edge: shifts right/down to preserve context size inside frame.
+  const SilentFasCrop corner = silentFasCropBox(640, 480, 10, 10, 110, 110, 2.7f);
+  expect(corner.x1 == 0 && corner.y1 == 0 && corner.x2 > 260 && corner.y2 > 260,
+         "silentfas crop: corner shifts inside frame");
+
+  // Fusion: both low passes, high single-scale spike rejects, invalid fails closed.
+  const AntiSpoofDecision ok =
+      fuseAntiSpoofDecisions({{true, false, 0.05f}, {true, false, 0.10f}}, 0.5f);
+  expect(ok.valid && !ok.spoof && std::fabs(ok.score - 0.075f) < 1e-5f,
+         "ensemble fusion: two real scores pass with mean");
+  const AntiSpoofDecision spike =
+      fuseAntiSpoofDecisions({{true, false, 0.05f}, {true, true, 0.90f}}, 0.5f);
+  expect(spike.valid && spike.spoof, "ensemble fusion: confident spoof on one scale rejects");
+  const AntiSpoofDecision votes_spoof =
+      fuseAntiSpoofDecisions({{true, true, 0.65f}, {true, true, 0.65f}}, 0.8f);
+  expect(votes_spoof.valid && votes_spoof.spoof,
+         "ensemble fusion: per-model spoof votes reject even below default 0.8 threshold");
+  const AntiSpoofDecision high_thresh_spike =
+      fuseAntiSpoofDecisions({{true, false, 0.55f}, {true, false, 0.96f}}, 0.85f);
+  expect(high_thresh_spike.valid && high_thresh_spike.spoof,
+         "ensemble fusion: spike guard stays below 1.0 at high thresholds");
+  const AntiSpoofDecision bad =
+      fuseAntiSpoofDecisions({{true, false, 0.05f}, {false, true, 1.0f}}, 0.5f);
+  expect(!bad.valid && bad.spoof, "ensemble fusion: invalid member fails closed");
+  const AntiSpoofDecision bad_nan_t =
+      fuseAntiSpoofDecisions({{true, false, 0.05f}, {true, false, 0.05f}}, NAN);
+  expect(!bad_nan_t.valid && bad_nan_t.spoof, "ensemble fusion: NaN threshold fails closed");
+}
+
+void testFaceSizeAndPassiveBurst() {
+  // Real face at 480p (135x177) and 720p (240x320) pass; phone 33x44 fails.
+  expect(faceLargeEnough(265, 151, 400, 328, 640, 480), "face size: 135x177 at 480p passes");
+  expect(faceLargeEnough(500, 180, 740, 500, 1280, 720), "face size: 240x320 at 720p passes");
+  expect(!faceLargeEnough(240, 328, 273, 372, 640, 480), "face size: 33x44 phone spoof fails");
+  expect(!faceLargeEnough(500, 300, 580, 400, 1280, 720), "face size: 80x100 (<16% of 720p) fails");
+  expect(faceLargeEnough(0, 0, 8, 8, 8, 8), "face size: synthetic 8x8 fixture passes");
+
+  // Inter-frame difference: identical frames = 0, shifted intensity > 0.
+  ImageRGB a(100, 100);
+  ImageRGB b(100, 100);
+  std::fill(a.data.begin(), a.data.end(), 100);
+  std::fill(b.data.begin(), b.data.end(), 100);
+  expect(meanFaceAbsDiff(a, 10, 10, 90, 90, b, 10, 10, 90, 90) == 0.0,
+         "frame diff: identical crops give 0");
+  std::fill(b.data.begin(), b.data.end(), 105);
+  expect(std::fabs(meanFaceAbsDiff(a, 10, 10, 90, 90, b, 10, 10, 90, 90) - 5.0) < 0.01,
+         "frame diff: uniform delta +5 gives 5.0");
+
+  // Passive burst: live scores + non-zero motion pass; frozen stream fails; spoof fails.
+  const PassiveBurstResult live =
+      evaluatePassiveBurst({0.02f, 0.04f, 0.03f}, {false, false, false}, {1.8, 2.1}, 0.5f);
+  expect(live.passed && !live.static_replay && live.frames_evaluated == 3,
+         "passive burst: live real burst passes");
+  const PassiveBurstResult frozen =
+      evaluatePassiveBurst({0.02f, 0.02f, 0.02f}, {false, false, false}, {0.0, 0.0}, 0.5f);
+  expect(!frozen.passed && frozen.static_replay, "passive burst: frozen identical stream rejected");
+  const PassiveBurstResult spoof =
+      evaluatePassiveBurst({0.05f, 0.85f, 0.10f}, {false, true, false}, {2.0, 2.5}, 0.5f);
+  expect(!spoof.passed && !spoof.static_replay,
+         "passive burst: strong spoof spike on one frame rejected");
+  const PassiveBurstResult majority_spoof =
+      evaluatePassiveBurst({0.65f, 0.68f, 0.70f}, {true, true, true}, {2.0, 2.5}, 0.8f);
+  expect(!majority_spoof.passed && !majority_spoof.static_replay,
+         "passive burst: majority per-frame spoof flags reject even below 0.8 threshold");
+  const PassiveBurstResult missing_diffs =
+      evaluatePassiveBurst({0.02f, 0.03f, 0.02f}, {false, false, false}, {}, 0.5f);
+  expect(!missing_diffs.passed, "passive burst: missing frame_diffs fails closed");
+  const PassiveBurstResult high_thresh_spike =
+      evaluatePassiveBurst({0.10f, 0.96f, 0.10f}, {false, true, false}, {2.0, 2.5}, 0.85f);
+  expect(!high_thresh_spike.passed,
+         "passive burst: spike guard stays below 1.0 at high thresholds");
+}
+
 }  // namespace
 
 int main() {
@@ -107,6 +218,8 @@ int main() {
   testInvalidOutputsFailClosed();
   testMiniFasV2ValidOutputs();
   testMiniFasV2InvalidOutputsFailClosed();
+  testSilentFasOutputAndCrop();
+  testFaceSizeAndPassiveBurst();
   if (g_failures > 0) {
     std::printf("%d failure(s)\n", g_failures);
     return 1;

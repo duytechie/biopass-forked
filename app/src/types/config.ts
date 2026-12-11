@@ -27,4 +27,8 @@ export type MethodKind = "face" | "fingerprint";
 
 // Anti-spoofing only; auth picks preprocessing and output decoding from it.
 // The app stores it as a string (Model.architecture).
-export type AntiSpoofArchitecture = "mobilenetv3" | "minifasv2";
+export type AntiSpoofArchitecture =
+  | "mobilenetv3"
+  | "minifasv2"
+  | "silentfas_2_7"
+  | "silentfas_4_0";

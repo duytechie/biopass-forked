@@ -99,11 +99,13 @@ export type AntiSpoofingModelConfig = AntiSpoofingModelConfig_Serialize | AntiSp
 
 export type AntiSpoofingModelConfig_Deserialize = {
 	model_id?: string,
+	extra_model_ids?: string[],
 	threshold?: number,
 };
 
 export type AntiSpoofingModelConfig_Serialize = {
 	model_id: string,
+	extra_model_ids?: string[],
 	threshold: number,
 };
 

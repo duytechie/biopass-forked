@@ -70,6 +70,7 @@ export const biopassConfigSchema = z.object({
           enable: z.boolean(),
           model: z.object({
             model_id: z.string(),
+            extra_model_ids: z.array(z.string()).optional(),
             threshold: thresholdSchema,
           }),
           ir_camera: z.string().nullable(),
@@ -140,13 +141,21 @@ export async function validateConfig(config: BiopassConfig): Promise<boolean> {
       toast.error("Valid Face Recognition model is required");
       return false;
     }
-    if (
-      config.methods.face.anti_spoofing.enable &&
-      (!config.methods.face.anti_spoofing.model.model_id ||
-        !modelsById.has(config.methods.face.anti_spoofing.model.model_id))
-    ) {
-      toast.error("Valid Anti-Spoofing model is required when enabled");
-      return false;
+    if (config.methods.face.anti_spoofing.enable) {
+      const antiSpoofModel = config.methods.face.anti_spoofing.model;
+      if (
+        !antiSpoofModel.model_id ||
+        !modelsById.has(antiSpoofModel.model_id)
+      ) {
+        toast.error("Valid Anti-Spoofing model is required when enabled");
+        return false;
+      }
+      for (const extraId of antiSpoofModel.extra_model_ids ?? []) {
+        if (extraId && !modelsById.has(extraId)) {
+          toast.error(`Unknown Anti-Spoofing ensemble model: ${extraId}`);
+          return false;
+        }
+      }
     }
 
     try {

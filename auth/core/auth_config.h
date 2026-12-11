@@ -45,6 +45,9 @@ struct RecognitionConfig {
 
 struct AntiSpoofingModelConfig {
   std::string model_id;
+  // Optional secondary anti-spoofing models fused with `model_id` (e.g.
+  // Silent-Face 2.7x + 4.0x multi-scale ensemble). Empty = single model.
+  std::vector<std::string> extra_model_ids;
   float threshold = 0.8f;
 };
 
@@ -118,6 +121,7 @@ inline constexpr int kMaxIrWarmupDelayMs = 5000;
 inline constexpr int kMaxIrPresenceTimeoutMs = 10000;
 inline constexpr uint32_t kMaxFingerprintRetries = 5;
 inline constexpr uint32_t kMaxFingerprintTimeoutMs = 10000;
+inline constexpr size_t kMaxExtraAntiSpoofModels = 4;
 
 // Thresholds are probabilities or cosine similarities in [0, 1].
 inline constexpr float kMinThreshold = 0.0f;

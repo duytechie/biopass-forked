@@ -75,6 +75,21 @@ void validateConfig(BiopassConfig& config) {
   }
   face.retries = std::min(face.retries, kMaxFaceRetries);
   face.retry_delay = std::min(face.retry_delay, kMaxRetryDelayMs);
+  {
+    std::vector<std::string> clean_extra;
+    for (const auto& id : face.anti_spoofing.model.extra_model_ids) {
+      if (id.empty() || id == face.anti_spoofing.model.model_id) {
+        continue;
+      }
+      if (std::find(clean_extra.begin(), clean_extra.end(), id) == clean_extra.end()) {
+        clean_extra.push_back(id);
+        if (clean_extra.size() >= kMaxExtraAntiSpoofModels) {
+          break;
+        }
+      }
+    }
+    face.anti_spoofing.model.extra_model_ids = std::move(clean_extra);
+  }
   face.anti_spoofing.ir_warmup_delay_ms =
       std::clamp(face.anti_spoofing.ir_warmup_delay_ms, 0, kMaxIrWarmupDelayMs);
   face.anti_spoofing.ir_presence_timeout_ms =
@@ -171,6 +186,14 @@ void parseAntiSpoofing(const YAML::Node& a, AntiSpoofingConfig& out) {
   readIf(a, "enable", out.enable);
   if (a["model"] && a["model"].IsMap()) {
     readIf(a["model"], "model_id", out.model.model_id);
+    if (a["model"]["extra_model_ids"]) {
+      const YAML::Node& extra = a["model"]["extra_model_ids"];
+      if (extra.IsNull()) {
+        out.model.extra_model_ids.clear();
+      } else {
+        out.model.extra_model_ids = extra.as<std::vector<std::string>>();
+      }
+    }
     readIf(a["model"], "threshold", out.model.threshold);
   }
   readOptionalString(a, "ir_camera", out.ir_camera);

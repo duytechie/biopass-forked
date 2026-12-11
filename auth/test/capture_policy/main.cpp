@@ -64,6 +64,11 @@ void testCaptureSize() {
   expect(picks(common, formats::YUYV, {640, 480}), "uncompressed capped at 640x480");
   expect(picks(common, formats::R8, {640, 480}), "R8 uses the uncompressed cap");
   expect(picks(common, formats::NV12, {640, 480}), "NV12 uses the uncompressed cap");
+  expect(pickCaptureSize(common, formats::NV12, /*high_bandwidth=*/true) == Size(1280, 720),
+         "high-bandwidth NV12 (platform ISP) allows 1280x720");
+  expect(pickCaptureSizeInRange(SizeRange({1, 1}, {8192, 8192}, 1, 1), formats::NV12,
+                                /*high_bandwidth=*/true) == Size(1280, 720),
+         "high-bandwidth NV12 range caps at 1280x720");
 
   expect(picks({{640, 360}, {640, 480}}, formats::YUYV, {640, 480}), "largest area within cap");
   expect(picks({{1280, 720}, {1280, 800}}, formats::MJPEG, {1280, 720}),

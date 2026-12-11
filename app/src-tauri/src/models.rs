@@ -29,7 +29,8 @@ use crate::store::{self, Pending, PendingState, Snapshot, STORE_ROOT};
 
 const MODELS_TOOL: &str = "/usr/libexec/biopass/biopass-models";
 const TASK: &str = "Models";
-const ANTI_SPOOFING_ARCHITECTURES: [&str; 2] = ["mobilenetv3", "minifasv2"];
+const ANTI_SPOOFING_ARCHITECTURES: [&str; 4] =
+    ["mobilenetv3", "minifasv2", "silentfas_2_7", "silentfas_4_0"];
 const PROGRESS_EVENT: &str = "model-download-progress";
 const DEFAULT_MODELS_EVENT: &str = "default-models-updated";
 const RELEASES_URL: &str = "https://github.com/phucvinh57/biopass/releases";
@@ -861,13 +862,19 @@ pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, Strin
 fn is_model_referenced(config: &BiopassConfig, id: &str) -> bool {
     let face = &config.methods.face;
     !id.is_empty()
-        && [
+        && ([
             &face.detection.model_id,
             &face.recognition.model_id,
             &face.anti_spoofing.model.model_id,
         ]
         .iter()
         .any(|m| m.as_str() == id)
+            || face
+                .anti_spoofing
+                .model
+                .extra_model_ids
+                .iter()
+                .any(|m| m.as_str() == id))
 }
 
 /// Takes a custom model off the user's list (saved with the next Save). The
@@ -936,12 +943,14 @@ mod tests {
             ("recognition", None),
             ("anti_spoofing", Some("mobilenetv3")),
             ("anti_spoofing", Some("minifasv2")),
+            ("anti_spoofing", Some("silentfas_2_7")),
+            ("anti_spoofing", Some("silentfas_4_0")),
         ] {
             assert!(validate_task(task, arch).is_ok(), "{task} {arch:?}");
         }
 
         let tasks = r#"["detection", "recognition", "anti_spoofing"]"#;
-        let archs = r#"["mobilenetv3", "minifasv2"]"#;
+        let archs = r#"["mobilenetv3", "minifasv2", "silentfas_2_7", "silentfas_4_0"]"#;
         for (task, arch, err) in [
             (
                 "bogus",
