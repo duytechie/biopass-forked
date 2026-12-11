@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { BiopassConfig, VideoDeviceInfo } from "@/types/config";
 import {
   activeCameraProfile,
+  cleanExtraAntiSpoofIds,
   DISABLED_OPTION,
   devicePathFor,
   hasIrChoice,
   migrateCameraProfiles,
+  secondaryAntiSpoofId,
   selectValueFor,
+  updateExtraAntiSpoofIds,
   withStablePaths,
 } from "./selectValue";
 
@@ -240,5 +243,32 @@ describe("withStablePaths", () => {
     expect(pinned([profile("/dev/video0", null)])(bare)).toEqual([
       profile("/dev/video0", null),
     ]);
+  });
+});
+
+describe("anti-spoofing ensemble helpers", () => {
+  test("cleanExtraAntiSpoofIds drops empty, primary, and duplicate IDs", () => {
+    expect(cleanExtraAntiSpoofIds("m1", undefined)).toEqual([]);
+    expect(
+      cleanExtraAntiSpoofIds("m1", ["", "m1", "m2", "m2", "m3", "m1"]),
+    ).toEqual(["m2", "m3"]);
+  });
+
+  test("secondaryAntiSpoofId picks the first valid non-primary ID", () => {
+    expect(secondaryAntiSpoofId("m1", undefined)).toBeNull();
+    expect(secondaryAntiSpoofId("m1", ["", "m1"])).toBeNull();
+    expect(secondaryAntiSpoofId("m1", ["m1", "m2", "m3"])).toBe("m2");
+  });
+
+  test("updateExtraAntiSpoofIds sets, swaps, deduplicates, and clears", () => {
+    expect(updateExtraAntiSpoofIds("m1", undefined, "m2")).toEqual(["m2"]);
+    expect(updateExtraAntiSpoofIds("m1", ["m2"], null)).toEqual([]);
+    expect(updateExtraAntiSpoofIds("m1", ["m2", "m3"], null)).toEqual([]);
+    expect(updateExtraAntiSpoofIds("m1", ["m2", "m3"], "m4")).toEqual([
+      "m4",
+      "m3",
+    ]);
+    expect(updateExtraAntiSpoofIds("m1", ["m2", "m3"], "m3")).toEqual(["m3"]);
+    expect(updateExtraAntiSpoofIds("m1", ["m2"], "m1")).toEqual([]);
   });
 });

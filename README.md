@@ -56,6 +56,7 @@ Setup guides:
 - PAM (system sign-in, `pam-auth-update` on Debian/Ubuntu): [docs/PAM.md](docs/PAM.md)
 - Polkit (interactive authentication): [docs/Polkit.md](docs/Polkit.md)
 - IR camera: [docs/IR camera.md](docs/IR%20camera.md)
+- Apple Silicon (`apple-isp`), 2D AI anti-spoofing, and Arch/Polkit: [docs/Apple Silicon.md](docs/Apple%20Silicon.md)
 - Keyring/KWallet/oo7 unlock after face login (TPM-sealed password): [docs/Keyring.md](docs/Keyring.md)
 
 To build from source or contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md#1-how-to-run).

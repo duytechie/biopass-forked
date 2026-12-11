@@ -148,3 +148,49 @@ export function withStablePaths(
     },
   };
 }
+
+/**
+ * Valid, deduplicated extra anti-spoofing model IDs (excluding empty strings
+ * and the primary model ID), matching auth/core/auth_config.cc.
+ */
+export function cleanExtraAntiSpoofIds(
+  primaryModelId: string,
+  extraModelIds?: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const id of extraModelIds ?? []) {
+    if (!id || id === primaryModelId || seen.has(id)) continue;
+    seen.add(id);
+    clean.push(id);
+  }
+  return clean;
+}
+
+/** The first valid secondary (ensemble) anti-spoofing model ID, or null. */
+export function secondaryAntiSpoofId(
+  primaryModelId: string,
+  extraModelIds?: readonly string[],
+): string | null {
+  return cleanExtraAntiSpoofIds(primaryModelId, extraModelIds)[0] ?? null;
+}
+
+/**
+ * Updates `extra_model_ids` when the Secondary (Ensemble) dropdown changes.
+ * Selecting null ("None") clears the ensemble; selecting a model replaces the
+ * primary secondary slot while keeping any additional models configured in
+ * `config.yaml`.
+ */
+export function updateExtraAntiSpoofIds(
+  primaryModelId: string,
+  currentExtraIds: readonly string[] | undefined,
+  nextSecondaryId: string | null,
+): string[] {
+  if (!nextSecondaryId || nextSecondaryId === primaryModelId) {
+    return [];
+  }
+  const rest = cleanExtraAntiSpoofIds(primaryModelId, currentExtraIds)
+    .slice(1)
+    .filter((id) => id !== nextSecondaryId);
+  return [nextSecondaryId, ...rest];
+}

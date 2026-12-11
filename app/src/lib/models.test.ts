@@ -5,7 +5,12 @@ import { referencedModelIds } from "./models";
 // The app's default config (auth/test/config/defaults.yaml).
 function makeConfig(
   face: { enable?: boolean; antiSpoofing?: boolean } = {},
-  ids: { detection?: string; recognition?: string; antiSpoofing?: string } = {},
+  ids: {
+    detection?: string;
+    recognition?: string;
+    antiSpoofing?: string;
+    extraAntiSpoofing?: string[];
+  } = {},
 ): BiopassConfig {
   return {
     schema_version: 2,
@@ -34,6 +39,7 @@ function makeConfig(
           enable: face.antiSpoofing ?? false,
           model: {
             model_id: ids.antiSpoofing ?? "mobilenetv3-antispoof",
+            extra_model_ids: ids.extraAntiSpoofing,
             threshold: 0.8,
           },
           ir_camera: null,
@@ -76,5 +82,27 @@ describe("referencedModelIds", () => {
     );
     expect(referencedModelIds(config, used)).toEqual(["m"]);
     expect(referencedModelIds(config, named)).toEqual(["m"]);
+  });
+
+  test("anti-spoofing ensemble extra_model_ids are included", () => {
+    const config = makeConfig(
+      { antiSpoofing: true },
+      {
+        antiSpoofing: "silentfas-2-7",
+        extraAntiSpoofing: ["silentfas-4-0", "silentfas-2-7"],
+      },
+    );
+    expect(referencedModelIds(config, used)).toEqual([
+      "yolov8n-face",
+      "edgeface-s-gamma-05",
+      "silentfas-2-7",
+      "silentfas-4-0",
+    ]);
+    expect(referencedModelIds(config, named)).toEqual([
+      "yolov8n-face",
+      "edgeface-s-gamma-05",
+      "silentfas-2-7",
+      "silentfas-4-0",
+    ]);
   });
 });
