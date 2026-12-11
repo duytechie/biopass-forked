@@ -1,6 +1,6 @@
 # UI Gate & Desktop HUD IPC Protocol
 
-When enabled, `biopass-helper` pauses **before** opening the camera or loading AI models and performs a newline-delimited JSON (NDJSON) handshake over a Unix domain socket with a desktop UI listener (such as an Omarchy shell Face ID plugin).
+When enabled, `biopass-helper` pauses **before** opening the camera or loading AI models and performs a newline-delimited JSON (NDJSON) handshake over a Unix domain socket with a desktop UI listener (such as an Omarchy Face Unlock plugin).
 
 This lets the user explicitly confirm authentication (for example by pressing `Space` to scan or `Esc` to fall back to a password immediately), preventing accidental authorization while looking at the screen and keeping the camera LED off until requested.
 
@@ -35,12 +35,30 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/biopass-ui.conf
 
 ### Polkit Sandbox Override
 
-If Polkit prompts also use the UI gate, add `ReadWritePaths=-/run/biopass` to your `polkit-agent-helper@.service` drop-in (see [Polkit.md](Polkit.md)):
+If Polkit prompts also use the UI gate, add `ReadWritePaths=-/run/biopass` to your `polkit-agent-helper@.service` drop-in (e.g. `/etc/systemd/system/polkit-agent-helper@.service.d/biopass.conf`, see [Polkit.md](Polkit.md)):
 
 ```ini
 [Service]
 ReadWritePaths=-/run/biopass
 ```
+
+Then reload systemd and restart Polkit:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart polkit.service
+```
+
+### Installing the Rebuilt Helper Locally
+
+After `make build-auth`, atomically install the helper binary without disturbing running PAM sessions:
+
+```bash
+sudo install -m 0755 -o root -g root auth/build/pam/biopass-helper /usr/bin/biopass-helper.new
+sudo mv -f /usr/bin/biopass-helper.new /usr/bin/biopass-helper
+```
+
+When editing `/var/lib/biopass/users/<uid>/config.yaml` directly as root, update it in place so its `root:root` ownership and per-user read POSIX ACL (`user:<name>:r--`) remain intact.
 
 ## Configuration (`config.yaml`)
 
